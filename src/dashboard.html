@@ -3014,6 +3014,12 @@
       <span id="autosaveMsg">Autoguardado activo · cada 5 minutos</span>
     </div>
   </div>
+  <div id="ficha12hBanner" class="hidden max-w-7xl mx-auto px-4 pb-3" role="status">
+    <div class="flex items-center justify-between gap-3 rounded-xl px-4 py-2" style="border:1px solid rgba(251,191,36,0.55);background:rgba(251,191,36,0.12)">
+      <p class="text-amber-100 font-bold text-sm sm:text-base leading-snug">Ficha abierta hace más de 12 h — ¿Cerrar o corregir hora?</p>
+      <button type="button" id="ficha12hOpen" class="btn btn-secondary shrink-0" style="min-height:44px">Abrir ficha</button>
+    </div>
+  </div>
 </header>
 
 <!-- ============================================================= -->
@@ -9442,6 +9448,43 @@ function fichaAging(rec){
 }
 
 // Devuelve solo las fichas abiertas, ordenadas por más antiguas primero (mayor urgencia)
+function fichasAbiertasMasDe12h() {
+  return getFichasAbiertas().filter(function (r) {
+    const ag = fichaAging(r);
+    return !!(ag && ag.hours > 12);
+  });
+}
+function renderFicha12hBanner() {
+  const box = document.getElementById('ficha12hBanner');
+  if (!box) return;
+  const rows = fichasAbiertasMasDe12h();
+  if (!rows.length) {
+    box.classList.add('hidden');
+    box.dataset.id = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.dataset.id = rows[0].id || '';
+  const btn = document.getElementById('ficha12hOpen');
+  if (btn && btn.dataset.bound !== '1') {
+    btn.dataset.bound = '1';
+    btn.addEventListener('click', function () {
+      abrirFicha12h(box.dataset.id);
+    });
+  }
+}
+window.abrirFicha12h = function (id) {
+  const rows = fichasAbiertasMasDe12h();
+  const target = id || (rows[0] && rows[0].id);
+  if (!target) return;
+  const tab = document.querySelector('.tab-btn[data-tab="tab-capture"]');
+  if (tab) tab.click();
+  if (typeof openCerrarFichaModal === 'function') openCerrarFichaModal(target);
+};
+function fichaCompletarTurno(rec) {
+  if (!rec) return;
+  if (!String(rec.shift || '').trim() && String(rec.shiftAbrir || '').trim()) rec.shift = rec.shiftAbrir;
+}
 function getFichasAbiertas(){
   return (state.prod || [])
     .filter(r => r && r.estado === 'abierta')
@@ -11462,9 +11505,22 @@ window.TG_WHATSNEW = (function(){
   // Bump CURRENT_VERSION cuando agregues nuevas entradas para que
   // el pop-up vuelva a aparecer a todos los usuarios.
   // ============================================================
-  const CURRENT_VERSION = 29;
+  const CURRENT_VERSION = 30;
 
   const CHANGELOG = [
+    {
+      v: 30,
+      date: '2026-12-01',
+      icon: '⏳',
+      title: 'Aviso si una ficha lleva más de 12 horas abierta',
+      summary: 'Si una ficha sigue abierta más de 12 horas, el encabezado y la ficha lo dicen. No se cierra sola. Si el turno está vacío al guardar, se toma el turno de entrada.',
+      bullets: [
+        'El aviso dice: «Ficha abierta hace más de 12 h — ¿Cerrar o corregir hora?»',
+        'El botón «Abrir ficha» abre esa ficha para cerrarla o corregir la hora.',
+        'Al guardar o cerrar, un turno en blanco se llena con el turno de entrada. Si ya tiene turno, no se cambia.'
+      ],
+      where: 'Encabezado · Ficha abierta'
+    },
     {
       v: 29,
       date: '2026-12-01',
@@ -13582,6 +13638,7 @@ function saveProdCommit(andNew, decision) {
     cargaEstim:    cargaEsperada(state.selectedMachine, $('#f_proceso').value),
     estado:   'cerrada'
   };
+  fichaCompletarTurno(rec);
 
   // ⚠️ Detección de duplicados: mismo lote + mismo proceso en últimos 7 días
   const _doSaveProdRec = (esReproceso) => {
@@ -13840,6 +13897,7 @@ function saveFichaAbrirCommit(esReproceso){
   };
   if (esReproceso) rec.es_reproceso = true;
   fichaMarcarReprocesoSiRazon(rec);
+  fichaCompletarTurno(rec);
 
   state.prod.unshift(rec);
   save(LS_KEYS.prod, state.prod);
@@ -14031,6 +14089,7 @@ function openCerrarFichaModal(id){
       rec.des = calcDesempeno(rec.machine, kf, rec.proceso);
       if (decision === 'reproceso') rec.es_reproceso = true;
       fichaMarcarReprocesoSiRazon(rec);
+      fichaCompletarTurno(rec);
 
       save(LS_KEYS.prod, state.prod);
       try { saveToCloud('prod', rec); } catch(e) {}
@@ -14054,6 +14113,7 @@ function renderOpenFichasPanel(){
   if (!panel || !list || !badge) return;
 
   const abiertas = getFichasAbiertas();
+  renderFicha12hBanner();
 
   // Panel siempre visible (también cuando no hay abiertas, con vacío amistoso)
   panel.classList.remove('hidden');
@@ -14110,6 +14170,11 @@ function renderOpenFichasPanel(){
     catch (e) {
       sm = { klass: 'std-none', main: 'Sin estándar', sub: 'No hay un tiempo confirmado para esta ficha' };
     }
+    const late12 = ag.hours > 12 ? `
+        <div class="of-12h" role="status" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;padding:10px 12px;border-radius:12px;border:1px solid rgba(251,191,36,0.55);background:rgba(251,191,36,0.12)">
+          <span style="color:#fde68a;font-weight:800;font-size:15px;line-height:1.3">Ficha abierta hace más de 12 h — ¿Cerrar o corregir hora?</span>
+          <button type="button" class="btn btn-secondary" style="min-height:44px" onclick="abrirFicha12h('${r.id}')">Abrir ficha</button>
+        </div>` : '';
     const smHtml = `
         <div class="of-std ${sm.klass}" role="status">
           <span class="of-std-dot" aria-hidden="true"></span>
@@ -14120,6 +14185,7 @@ function renderOpenFichasPanel(){
         </div>`;
     return `
       <div class="open-ficha-card ${ag.klass} ${cardMotivoCls}">
+        ${late12}
         ${motivoBanner}
         <div class="of-head">
           <div>
@@ -16845,6 +16911,7 @@ function saveEditedFicha() {
   f.machine  = machine;
   f.fecha    = $('#ef_fecha').value || f.fecha;
   f.shift    = $('#ef_shift').value;
+  fichaCompletarTurno(f);
   f.operador = $('#ef_operador').value.trim();
   f.lote     = $('#ef_lote').value.trim();
   f.tela     = $('#ef_tela').value.trim();
