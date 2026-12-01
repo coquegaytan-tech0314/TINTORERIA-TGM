@@ -3242,6 +3242,11 @@
         Limpiar
       </button>
     </div>
+
+    <div class="mt-3">
+      <button type="button" id="btnLavadoMaquina" class="btn btn-secondary touch-xl w-full">Lavado de máquina</button>
+      <p class="text-xs text-slate-500 mt-2">Guarda el lavado de la máquina: máquina, turno, operador, horas y notas. Sin lote y sin kilos. No entra en los totales de producción ni en Eficiencia.</p>
+    </div>
   </section>
 
   <!-- ========================================= -->
@@ -10824,6 +10829,7 @@ function bindCaptureForm() {
   $('#fmCerrar')  ?.addEventListener('click', () => switchFichaMode('cerrar'));
   $('#fmCompleta')?.addEventListener('click', () => switchFichaMode('completa'));
   $('#btnAbrirFicha')?.addEventListener('click', () => requireUserThen(() => saveFichaAbrir()));
+  $('#btnLavadoMaquina')?.addEventListener('click', () => requireUserThen(() => saveLavadoMaquina()));
   // Exponer el handler del modal de cierre globalmente (los botones se renderizan en HTML inline)
   window.openCerrarFichaModal = openCerrarFichaModal;
   // Inicializar el modo por defecto
@@ -11455,9 +11461,22 @@ window.TG_WHATSNEW = (function(){
   // Bump CURRENT_VERSION cuando agregues nuevas entradas para que
   // el pop-up vuelva a aparecer a todos los usuarios.
   // ============================================================
-  const CURRENT_VERSION = 27;
+  const CURRENT_VERSION = 28;
 
   const CHANGELOG = [
+    {
+      v: 28,
+      date: '2026-12-01',
+      icon: '🧼',
+      title: 'Atajo de lavado de máquina',
+      summary: 'Un botón guarda el lavado de la máquina sin lote y sin kilos. Ese registro no entra en los kilos, ni en el conteo de fichas, ni en Eficiencia.',
+      bullets: [
+        'Pide máquina, turno, operador, hora de entrada, hora de salida y, si quieres, notas.',
+        'Queda como «Lavado de máquina» y no suma. Un lavado de tela con lote sí sigue sumando.',
+        'Las fichas viejas con lote SIN LOTE y proceso de lavado de máquina tampoco entran en esos totales.'
+      ],
+      where: 'Ficha · Reporte · Eficiencia'
+    },
     {
       v: 27,
       date: '2026-11-21',
@@ -12089,6 +12108,7 @@ window.TG_PREDICTIVE = (function(){
     if (!Array.isArray(state.prod)) return result;
     state.prod.forEach(r => {
       if (r.fecha !== today) return;
+      if (typeof fichaEsLavadoMaquina === 'function' && fichaEsLavadoMaquina(r)) return;
       const k = parseFloat(r.kilos) || 0;
       if (k <= 0) return;
       const key = r.machine;
@@ -12452,7 +12472,7 @@ window.TG_INSIGHTS = (function(){
   function getFichas(){
     try {
       const src = (typeof state !== 'undefined' && state && Array.isArray(state.prod)) ? state.prod : [];
-      return src.filter(r => r && r.estado === 'cerrada' && withinLookback(r.fecha));
+      return src.filter(r => r && r.estado === 'cerrada' && withinLookback(r.fecha) && !(typeof fichaEsLavadoMaquina === 'function' && fichaEsLavadoMaquina(r)));
     } catch(e){ return []; }
   }
   function getDowntimes(){
@@ -13579,6 +13599,76 @@ function saveProdCommit(andNew, loteYaAvisado) {
   _doSaveProdRec(false);
 }
 
+/* Lavado de máquina: no es producción.
+   Cuenta si es_lavado es true, o si el lote —recortado, en mayúsculas,
+   con un solo espacio— es exactamente «SIN LOTE» y el proceso, en
+   minúsculas y sin acento, contiene «lavado de m».
+   Un Lavado de Máquina con lote real sí entra en los totales.
+   «Lavado Telas», «Lavado Felpas» y «lavado máquina» (sin «de») no. */
+function fichaEsLavadoMaquina(r) {
+  if (!r) return false;
+  if (r.es_lavado === true) return true;
+  const lote = String(r.lote || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (lote !== 'SIN LOTE') return false;
+  const proc = String(r.proceso || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return proc.indexOf('lavado de m') !== -1;
+}
+function saveLavadoMaquina() {
+  if (!fichaEnsureTurnoOperador()) return;
+  if (!state.selectedMachine) return toast('Selecciona una máquina', true);
+  if (!state.selectedShift) return toast('Selecciona un turno', true);
+  const hEnt = $('#f_hEntrada').value;
+  const hSal = $('#f_hSalida').value;
+  if (!hSal) {
+    switchFichaMode('completa');
+    toast('Para el lavado escribe la hora de salida y vuelve a tocar Lavado de máquina', true);
+    try { document.getElementById('f_hSalida').focus(); } catch (e) {}
+    return;
+  }
+  if (!hEnt) return toast('Captura la hora de entrada del lavado', true);
+  const fechaFicha = $('#f_fecha').value || todayISO();
+  fichaConfirmTarde({
+    fecha: fechaFicha,
+    hEntrada: hEnt,
+    horaEl: document.getElementById('f_hEntrada')
+  }, function () {
+    const proc = 'Lavado de máquina';
+    const rec = {
+      id: uid(),
+      ts: Date.now(),
+      machine: state.selectedMachine,
+      shift: state.selectedShift,
+      operador: $('#f_operador').value.trim() || (window.tgShiftOperador ? window.tgShiftOperador() : ''),
+      fecha: fechaFicha,
+      lote: '',
+      tela: '',
+      color: '',
+      diseno: '',
+      pedido: '',
+      kilos: 0,
+      hEntrada: hEnt,
+      hSalida: hSal,
+      duracionMin: durationMinutes(hEnt, hSal),
+      proceso: proc,
+      apq: 0,
+      banos: 0,
+      notas: $('#f_notas').value.trim(),
+      des: 0,
+      tiempoPlanMin: 0,
+      cargaEstim: 0,
+      estado: 'cerrada',
+      es_lavado: true
+    };
+    state.prod.unshift(rec);
+    save(LS_KEYS.prod, state.prod);
+    try { saveToCloud('prod', rec); } catch (e) {}
+    logChange({ module: 'Ficha', action: 'Lavado de máquina', machine: rec.machine, lote: '', detail: 'Lavado de máquina · ' + rec.hEntrada + '–' + rec.hSalida });
+    toast('Lavado de máquina guardado. No entra en kilos ni en fichas.');
+    clearProdForm();
+    renderAll();
+  });
+}
+
 function clearProdForm() {
   state.selectedMachine = null;
   state.selectedShift   = null;
@@ -14116,14 +14206,19 @@ function renderReport() {
   if (reportMode === 'year')  return renderReportYear();
   const date = $('#reportDate').value || todayISO();
   const rows = state.prod.filter(r => r.fecha === date);
+  const rowsProd = rows.filter(r => !fichaEsLavadoMaquina(r));
 
-  const totalK = rows.reduce((a,r)=>a+r.kilos, 0);
-  const totalCostQ = rows.reduce((a,r)=>a + (r.kilos||0)*(r.apq||0), 0);
+  const totalK = rowsProd.reduce((a,r)=>a+r.kilos, 0);
+  const totalCostQ = rowsProd.reduce((a,r)=>a + (r.kilos||0)*(r.apq||0), 0);
   $('#reportTotal').textContent = fmtKg(totalK) + ' kg';
   $('#reportCostQ').textContent = '$' + Math.round(totalCostQ).toLocaleString('es-MX') + ' MXN quím.';
-  $('#reportSub').textContent = rows.length
-    ? `${rows.length} ficha${rows.length===1?'':'s'} · ${new Date(date+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long', day:'2-digit', month:'long', year:'numeric'})}`
-    : `Sin fichas para esta fecha`;
+  const nLavDia = rows.length - rowsProd.length;
+  const lavTxt = nLavDia
+    ? (nLavDia === 1 ? ' · 1 lavado de máquina no suma' : ` · ${nLavDia} lavados de máquina no suman`)
+    : '';
+  $('#reportSub').textContent = (rowsProd.length
+    ? `${rowsProd.length} ficha${rowsProd.length===1?'':'s'} · ${new Date(date+'T12:00:00').toLocaleDateString('es-MX',{weekday:'long', day:'2-digit', month:'long', year:'numeric'})}`
+    : `Sin fichas para esta fecha`) + lavTxt;
 
   // Rama cards (always rendered regardless of prod rows)
   const bruckRows = state.bruck.filter(r => (r.rama || 'Bruckner') === 'Bruckner' && r.fecha === date);
@@ -14227,8 +14322,10 @@ function renderReport() {
   // Solo mostramos las máquinas que tienen fichas (más limpio)
   container.innerHTML = order.filter(id => byM[id]).map(id => {
     const items = byM[id];
-    const totM = items.reduce((a,r)=>a+r.kilos, 0);
-    const totCQ = items.reduce((a,r)=>a + (r.kilos||0)*(r.apq||0), 0);
+    const prodItems = items.filter(r => !fichaEsLavadoMaquina(r));
+    const nLavM = items.length - prodItems.length;
+    const totM = prodItems.reduce((a,r)=>a+r.kilos, 0);
+    const totCQ = prodItems.reduce((a,r)=>a + (r.kilos||0)*(r.apq||0), 0);
     const meta  = parseFloat(metas[id]) || 0;
     const pct   = meta > 0 ? Math.min(150, Math.round(totM*100/meta)) : null;
     const pctColor = pct == null ? '' : (pct >= 100 ? 'text-emerald-400' : pct >= 75 ? 'text-amber-300' : 'text-rose-400');
@@ -14240,7 +14337,7 @@ function renderReport() {
       <div class="card overflow-hidden">
         <div class="group-header">
           <span class="m-name">${id}</span>
-          <span class="m-tot">Total: ${fmtKg(totM)} kg · ${items.length} ficha${items.length===1?'':'s'}${cqBadge}${metaBadge}</span>
+          <span class="m-tot">Total: ${fmtKg(totM)} kg · ${prodItems.length} ficha${prodItems.length===1?'':'s'}${nLavM ? (nLavM === 1 ? ' · 1 lavado no suma' : ` · ${nLavM} lavados no suman`) : ''}${cqBadge}${metaBadge}</span>
         </div>
         <div class="scroll-x">
           <table class="tbl">
@@ -14267,7 +14364,7 @@ function renderReport() {
               ${items.map(r => `
                 <tr>
                   <td><b>${r.shift}</b></td>
-                  <td><b class="text-sky-accent">${fmtKg(r.kilos)}</b></td>
+                  <td>${fichaEsLavadoMaquina(r) ? '<span class="text-slate-400">no suma</span>' : `<b class="text-sky-accent">${fmtKg(r.kilos)}</b>`}</td>
                   <td>${r.color||'—'}</td>
                   <td>${[r.diseno, r.tela].filter(Boolean).join(' · ') || '—'}</td>
                   <td>${r.lote||'—'}</td>
@@ -14304,7 +14401,7 @@ function renderReportMonth() {
   })();
   if (monthInp && !monthInp.value) monthInp.value = ym;
 
-  const rows = state.prod.filter(r => (r.fecha || '').startsWith(ym));
+  const rows = state.prod.filter(r => (r.fecha || '').startsWith(ym) && !fichaEsLavadoMaquina(r));
   const totalK = rows.reduce((a,r)=>a+(r.kilos||0), 0);
   const totalCQ = rows.reduce((a,r)=>a+((r.kilos||0)*(r.apq||0)), 0);
   const daysWithData = new Set(rows.map(r => r.fecha)).size;
@@ -14499,7 +14596,7 @@ function renderReportRange() {
   }
   const from = fromV <= toV ? fromV : toV;
   const to   = fromV <= toV ? toV : fromV;
-  const rows = state.prod.filter(r => (r.fecha||'') >= from && (r.fecha||'') <= to);
+  const rows = state.prod.filter(r => (r.fecha||'') >= from && (r.fecha||'') <= to && !fichaEsLavadoMaquina(r));
   const totalK  = rows.reduce((a,r)=>a+(r.kilos||0), 0);
   const totalCQ = rows.reduce((a,r)=>a+((r.kilos||0)*(r.apq||0)), 0);
   const daysWithData = new Set(rows.map(r => r.fecha)).size;
@@ -14671,7 +14768,7 @@ let yvAvgChartInst = null;
 
 function _yearAggregate(year) {
   const yStr = String(year);
-  const rows = state.prod.filter(r => (r.fecha||'').startsWith(yStr));
+  const rows = state.prod.filter(r => (r.fecha||'').startsWith(yStr) && !fichaEsLavadoMaquina(r));
   const kg   = rows.reduce((a,r)=>a+(r.kilos||0), 0);
   const cost = rows.reduce((a,r)=>a+((r.kilos||0)*(r.apq||0)), 0);
   return { rows, kg, cost, fichas: rows.length, ppk: kg > 0 ? cost/kg : 0 };
@@ -14681,6 +14778,7 @@ function _yearByMonth(year) {
   const yStr = String(year);
   state.prod.forEach(r => {
     if (!(r.fecha||'').startsWith(yStr)) return;
+    if (fichaEsLavadoMaquina(r)) return;
     const mi = parseInt((r.fecha||'').slice(5,7), 10) - 1;
     if (mi < 0 || mi > 11) return;
     out[mi].kg     += (r.kilos||0);
@@ -14910,6 +15008,7 @@ function _ciKgVsPct(curr, prev) {
  * @param {Array}  rowsOfMonth  fichas filtradas para el mes (state.prod.filter… ya hecho)
  */
 function renderCostInsights(ym, rowsOfMonth) {
+  rowsOfMonth = (rowsOfMonth || []).filter(r => !fichaEsLavadoMaquina(r));
   // Sólo dibuja si la sección existe (modo Mes)
   const root = document.getElementById('reportCostInsights');
   if (!root) return;
@@ -14929,7 +15028,7 @@ function renderCostInsights(ym, rowsOfMonth) {
   // Mes anterior para comparar
   const prevDate = new Date(+yy, +mm - 2, 1);
   const prevYm = `${prevDate.getFullYear()}-${String(prevDate.getMonth()+1).padStart(2,'0')}`;
-  const prevRows = state.prod.filter(r => (r.fecha||'').startsWith(prevYm));
+  const prevRows = state.prod.filter(r => (r.fecha||'').startsWith(prevYm) && !fichaEsLavadoMaquina(r));
   const prevK  = prevRows.reduce((a,r)=>a+(r.kilos||0), 0);
   const prevCQ = prevRows.reduce((a,r)=>a+((r.kilos||0)*(r.apq||0)), 0);
 
@@ -14955,7 +15054,7 @@ function renderCostInsights(ym, rowsOfMonth) {
     });
   }
   trendMonths.forEach(t => {
-    const rs = state.prod.filter(r => (r.fecha||'').startsWith(t.ym));
+    const rs = state.prod.filter(r => (r.fecha||'').startsWith(t.ym) && !fichaEsLavadoMaquina(r));
     t.kg   = rs.reduce((a,r)=>a+(r.kilos||0), 0);
     t.cost = rs.reduce((a,r)=>a+((r.kilos||0)*(r.apq||0)), 0);
     t.fichas = rs.length;
@@ -15127,6 +15226,7 @@ function renderReportHeatmap() {
   // Aggregate kg per day in this month (todas las máquinas)
   const kgByDay = {};
   state.prod.forEach(r => {
+    if (fichaEsLavadoMaquina(r)) return;
     if ((r.fecha||'').startsWith(ym)) {
       kgByDay[r.fecha] = (kgByDay[r.fecha] || 0) + (r.kilos || 0);
     }
@@ -15487,7 +15587,7 @@ function renderEfficiency() {
     }
     return (r.ts||0) >= from && (r.ts||0) <= to;
   };
-  const rows  = state.prod.filter(inRange);
+  const rows  = state.prod.filter(inRange).filter(r => !fichaEsLavadoMaquina(r));
   const downs = state.down.filter(inRange);
 
   // Agregados por máquina
@@ -18081,7 +18181,9 @@ async function exportToExcel(){
     };
 
     // ==== Hoja 1: RESUMEN ====
-    const prod = state.prod || [];
+    const prodAll = state.prod || [];
+    const nLavado = prodAll.filter(fichaEsLavadoMaquina).length;
+    const prod = prodAll.filter(r => !fichaEsLavadoMaquina(r));
     const totalKg     = prod.reduce((s,r)=> s + (Number(r.kilos)||0), 0);
     const cerradas    = prod.filter(r => r.estado !== 'abierta').length;
     const abiertas    = prod.filter(r => r.estado === 'abierta').length;
@@ -18104,6 +18206,7 @@ async function exportToExcel(){
       ['Fichas cerradas',        cerradas],
       ['Fichas abiertas',        abiertas],
       ['Kilos procesados (kg)',  Math.round(totalKg)],
+      ['Lavados de máquina (no suman)', nLavado],
       ['Cobertura (días)',       fechas.length],
       ['Primer día',             fechas[0] || ''],
       ['Último día',             fechas[fechas.length-1] || ''],
@@ -18157,7 +18260,7 @@ async function exportToExcel(){
       { key: 'tsCierre',      header: 'Cerrada',       width: 18, fmt:v=> _xlsxFmtTs(v) },
       { key: 'id',            header: 'ID',            width: 16 }
     ];
-    const prodSorted = [...prod].sort((a,b) => {
+    const prodSorted = [...prodAll].sort((a,b) => {
       const ka = (a.fecha||'') + ' ' + (a.machine||'') + ' ' + (a.hEntrada||'');
       const kb = (b.fecha||'') + ' ' + (b.machine||'') + ' ' + (b.hEntrada||'');
       return ka.localeCompare(kb);
@@ -18306,11 +18409,12 @@ async function exportDayReport() {
   const _expPrep = await prepareExport(_expBtn, ['prod', 'bruck', 'compact'], { start: dateISO, end: dateISO });
   if (_expPrep.skipped) return;
   try {
-    const prodRows  = (state.prod || []).filter(r => r.fecha === dateISO);
+    const prodAllDay = (state.prod || []).filter(r => r.fecha === dateISO);
+    const prodRows  = prodAllDay.filter(r => !fichaEsLavadoMaquina(r));
     const bruckAll  = (state.bruck || []).filter(r => r.fecha === dateISO);
     const compRows  = (state.compact || []).filter(r => r.fecha === dateISO);
 
-    if (!prodRows.length && !bruckAll.length && !compRows.length) {
+    if (!prodAllDay.length && !bruckAll.length && !compRows.length) {
       toast('No hay fichas para el día ' + dateISO, true);
       return;
     }
@@ -18357,6 +18461,7 @@ async function exportDayReport() {
       ['Fichas', prodRows.length],
       ['Kilos totales', _fmtNum(prodKg, 1)],
       ['Costo químico estimado (MXN)', _fmtNum(prodCQ, 0)],
+      ['Lavados de máquina (no suman)', prodAllDay.length - prodRows.length],
       ['', ''],
       ['== RAMA · Bruckner ==', ''],
       ['Fichas', bruckR.length],
@@ -18478,27 +18583,29 @@ async function exportDayReport() {
     }
 
     // ---------- Hoja 2: Tintorería (agrupado por máquina) ----------
-    if (prodRows.length) {
+    if (prodAllDay.length) {
       const order = MACHINES.map(m => m.id);
       // Agrupar por máquina en el orden oficial
       const byM = {};
-      prodRows.forEach(r => { (byM[r.machine || 'Sin máquina'] = byM[r.machine || 'Sin máquina'] || []).push(r); });
+      prodAllDay.forEach(r => { (byM[r.machine || 'Sin máquina'] = byM[r.machine || 'Sin máquina'] || []).push(r); });
       const grupos = order.filter(id => byM[id]).map(id => {
         const rows = byM[id].slice().sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        const prodOnly = rows.filter(r => !fichaEsLavadoMaquina(r));
         return {
           machine: id,
           rows,
-          totalKg: rows.reduce((s, r) => s + (Number(r.kilos) || 0), 0),
-          totalCQ: rows.reduce((s, r) => s + ((Number(r.apq)||0) * (Number(r.kilos)||0)), 0)
+          totalKg: prodOnly.reduce((s, r) => s + (Number(r.kilos) || 0), 0),
+          totalCQ: prodOnly.reduce((s, r) => s + ((Number(r.apq)||0) * (Number(r.kilos)||0)), 0)
         };
       });
       // Añadir cualquier máquina no listada al final
       Object.keys(byM).filter(m => !order.includes(m)).forEach(m => {
         const rows = byM[m].slice().sort((a, b) => (a.ts || 0) - (b.ts || 0));
+        const prodOnly = rows.filter(r => !fichaEsLavadoMaquina(r));
         grupos.push({
           machine: m, rows,
-          totalKg: rows.reduce((s, r) => s + (Number(r.kilos) || 0), 0),
-          totalCQ: rows.reduce((s, r) => s + ((Number(r.apq)||0) * (Number(r.kilos)||0)), 0)
+          totalKg: prodOnly.reduce((s, r) => s + (Number(r.kilos) || 0), 0),
+          totalCQ: prodOnly.reduce((s, r) => s + ((Number(r.apq)||0) * (Number(r.kilos)||0)), 0)
         });
       });
 
@@ -27705,7 +27812,7 @@ function _estBuildRows(dateISO) {
   // Tintorería → sólo se usa para completar metadatos (Tela / Color / N.Pedido / Turno) del lote.
   // ⚠ C.B. NO se autocalcula desde state.prod: C.B. = kilos Clase B reportados por CALIDAD (defectos).
   // El campo permanece 0 hasta que Estadística (o eventualmente el tab Calidad) capture el valor.
-  (state.prod || []).filter(r => _estIsSameDay(r.ts, dateISO) && r.lote).forEach(r => {
+  (state.prod || []).filter(r => _estIsSameDay(r.ts, dateISO) && r.lote && !fichaEsLavadoMaquina(r)).forEach(r => {
     const row = ensureRow(String(r.lote).trim());
     if (!row.tela)   row.tela = r.tela || r.diseno || '';
     if (!row.color)  row.color = r.color || '';
