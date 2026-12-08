@@ -509,6 +509,9 @@
     border: 1px solid #1a2232;
     border-radius: 18px;
   }
+  /* Carros al cambio de turno: oculto hasta que el script lo muestra. */
+  #carrosTurnoCard.hidden, #carrosWarn.hidden, #reportCarrosLine.hidden { display: none; }
+  #carrosCount { font-variant-numeric: tabular-nums; }
 
   /* Chips */
   .chip { font-size: 0.8rem; font-weight: 700; padding: 4px 10px; border-radius: 999px; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -1810,7 +1813,7 @@
      ============================================================ */
   @media print {
     body { background: #fff !important; color: #000 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    header, nav.fixed.bottom-0, #autosaveBar, #toast, #userModal, .btn, #exportBtn, #userPill { display: none !important; }
+    header, nav.fixed.bottom-0, #autosaveBar, #toast, #userModal, .btn, #exportBtn, #userPill, #carrosTurnoCard { display: none !important; }
     main { padding: 0 !important; }
     .card { border: 1px solid #ccc !important; background: #fff !important; box-shadow: none !important; page-break-inside: avoid; }
     .tab-panel { display: block !important; page-break-after: always; }
@@ -3020,6 +3023,31 @@
       <button type="button" id="ficha12hOpen" class="btn btn-secondary shrink-0" style="min-height:44px">Abrir ficha</button>
     </div>
   </div>
+  <!-- Carros disponibles: opcional, al inicio del turno. No bloquea la ficha. -->
+  <div id="carrosTurnoCard" class="hidden max-w-7xl mx-auto px-4 pb-3">
+    <div class="card p-4">
+      <div class="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <h3 class="text-base font-black text-white">Carros disponibles</h3>
+          <p class="text-slate-200 text-base mt-1">¿Cuántos carros vacíos hay listos?</p>
+        </div>
+        <p id="carrosOperador" class="text-sm text-slate-400"></p>
+      </div>
+      <div class="flex items-center gap-3 mt-3">
+        <button type="button" id="carrosMinus" class="btn btn-secondary" style="min-width:48px;min-height:48px;padding:0 16px;font-size:1.75rem;line-height:1" aria-label="Un carro menos">−</button>
+        <span id="carrosCount" class="text-3xl font-black text-white" style="min-width:2.5ch;text-align:center">0</span>
+        <button type="button" id="carrosPlus" class="btn btn-secondary" style="min-width:48px;min-height:48px;padding:0 16px;font-size:1.75rem;line-height:1" aria-label="Un carro más">+</button>
+      </div>
+      <p class="text-xs text-slate-400 mt-3">Máquinas con ficha abierta que terminan cerca de este cambio de turno</p>
+      <div id="carrosMaquinas" class="flex flex-wrap gap-2 mt-2 text-sm text-slate-200"></div>
+      <p id="carrosWarn" class="hidden text-amber-200 font-bold text-sm mt-3" role="status">Faltan carros para descargar: pide carros a Rama / Compactadora antes de que terminen</p>
+      <p class="text-xs text-slate-500 mt-2">Opcional. No detiene la ficha.</p>
+      <div class="grid grid-cols-2 gap-3 mt-3">
+        <button type="button" id="carrosSkip" class="btn btn-secondary" style="min-height:48px">Ahora no</button>
+        <button type="button" id="carrosSave" class="btn btn-primary" style="min-height:48px">Guardar</button>
+      </div>
+    </div>
+  </div>
 </header>
 
 <!-- ============================================================= -->
@@ -3264,6 +3292,7 @@
       <div>
         <h2 class="text-2xl font-black text-white">Reporte de Producción Tintorería</h2>
         <p class="text-slate-400 text-sm" id="reportSub">Fichas agrupadas por máquina</p>
+        <p id="reportCarrosLine" class="hidden text-slate-300 text-sm mt-1" style="font-variant-numeric:tabular-nums"></p>
         <p id="reportReprocesoSinMarca" class="hidden text-amber-200 text-sm mt-1" role="status"></p>
       </div>
       <div class="flex items-center gap-2 flex-wrap">
@@ -11695,9 +11724,22 @@ window.TG_WHATSNEW = (function(){
   // Bump CURRENT_VERSION cuando agregues nuevas entradas para que
   // el pop-up vuelva a aparecer a todos los usuarios.
   // ============================================================
-  const CURRENT_VERSION = 31;
+  const CURRENT_VERSION = 32;
 
   const CHANGELOG = [
+    {
+      v: 32,
+      date: '2026-12-08',
+      icon: '🛒',
+      title: 'Carros al cambio de turno',
+      summary: 'Al empezar el turno puedes anotar cuántos carros vacíos hay listos. Si no alcanzan para las máquinas que van a terminar, pide carros a Rama o Compactadora. Puedes omitirlo. La ficha se guarda igual.',
+      bullets: [
+        'La tarjeta sale cerca del operador, al inicio del 1°, el 2° y el 3°.',
+        'Muestra las máquinas con ficha abierta que terminan cerca del cambio. No modifica esas fichas.',
+        'En el Reporte del día se lee cuántos carros se anotaron en cada turno.'
+      ],
+      where: 'Inicio de turno · Reporte del día'
+    },
     {
       v: 31,
       date: '2026-12-01',
@@ -31272,7 +31314,7 @@ init();
       // Local-only (no están en Firestore): metas, config Rama, overrides de Estadística, paros de Rama.
       /* tg_tint_vista_v1 es el interruptor de la vista de prueba en ESTA tableta.
          Sincronizar ahora no debe apagarlo. No es un dato de producción. */
-      var toKeep = /^(tg_role|tg_user|tgm\.ambience|tg_chat_last_seen|tg_tint_auth_v1|tg_tint_auth_exp_v1|tg_tint_user_session|tg_tint_empleado_id|tg_tint_session_lastcheck|tg_morning_prompt_date|tg_tint_auth_attempts_v1|tg_tint_auth_locked_until_v1|tg_onboarding|tg_tint_onboarding|tg_tint_metas_v2|tg_tint_cfg_rama_v1|tg_tint_estadi_v1|tg_tint_ramadown_v2|tg_tint_shift_op_v1|tg_tint_vista_v1|tg_draft_|tg_outbox_|staticrypt_)/;
+      var toKeep = /^(tg_role|tg_user|tgm\.ambience|tg_chat_last_seen|tg_tint_auth_v1|tg_tint_auth_exp_v1|tg_tint_user_session|tg_tint_empleado_id|tg_tint_session_lastcheck|tg_morning_prompt_date|tg_tint_auth_attempts_v1|tg_tint_auth_locked_until_v1|tg_onboarding|tg_tint_onboarding|tg_tint_metas_v2|tg_tint_cfg_rama_v1|tg_tint_estadi_v1|tg_tint_ramadown_v2|tg_tint_shift_op_v1|tg_tint_vista_v1|tg_draft_|tg_outbox_|tg_tint_carros_turno_v1|staticrypt_)/;
       var keys = [];
       for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
       keys.forEach(function(k){ if (!toKeep.test(k)) { try { localStorage.removeItem(k); } catch(e){} } });
@@ -33074,6 +33116,518 @@ init();
   } catch (err) {
     try { console.warn('[vista-nueva]', err && err.message ? err.message : err); } catch (e2) {}
   }
+})();
+</script>
+<script id="carros-turno-script">
+/* Carros disponibles al cambio de turno.
+   Solo agrega documentos en la colección nueva carros_turno.
+   No escribe produccion ni ninguna colección existente, y no bloquea la ficha. */
+(function () {
+  var LS_KEY = 'tg_tint_carros_turno_v1';
+  var SKIP_KEY = 'tg_carros_skip_v1';
+  var WINDOW_MS = 2 * 60 * 60 * 1000;
+  var COL = 'carros_turno';
+
+  function ahora() {
+    try {
+      if (typeof window.__CARROS_NOW === 'function') return window.__CARROS_NOW();
+    } catch (e) {}
+    return new Date();
+  }
+
+  /* Mismos cortes que clockShift / tgClockShift: 1° 6–14, 2° 14–22, 3° 22–6. */
+  function shiftFromHour(h) {
+    h = Number(h);
+    if (h >= 6 && h < 14) return '1°';
+    if (h >= 14 && h < 22) return '2°';
+    return '3°';
+  }
+  function fechaProduccion(date) {
+    var d = date instanceof Date ? date : new Date(date || Date.now());
+    if (isNaN(d.getTime())) d = new Date();
+    var base = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    if (d.getHours() < 6) base.setDate(base.getDate() - 1);
+    var y = base.getFullYear();
+    var m = String(base.getMonth() + 1).padStart(2, '0');
+    var day = String(base.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+  function shiftStartMs(fecha, turno) {
+    var p = String(fecha || '').split('-').map(Number);
+    if (p.length < 3 || !p[0] || !p[1] || !p[2]) return NaN;
+    var hour = turno === '2°' ? 14 : turno === '3°' ? 22 : 6;
+    return new Date(p[0], p[1] - 1, p[2], hour, 0, 0, 0).getTime();
+  }
+  function entradaMs(ficha) {
+    if (!ficha || !ficha.fecha || ficha.hEntrada == null || ficha.hEntrada === '') return null;
+    var hm = String(ficha.hEntrada).match(/^(\d{1,2}):(\d{2})$/);
+    if (!hm) return null;
+    var hh = Number(hm[1]);
+    var mm = Number(hm[2]);
+    if (hh > 23 || mm > 59) return null;
+    var p = String(ficha.fecha).slice(0, 10).split('-').map(Number);
+    if (p.length < 3 || !p[0] || !p[1] || !p[2]) return null;
+    var ms = new Date(p[0], p[1] - 1, p[2], hh, mm, 0, 0).getTime();
+    return isNaN(ms) ? null : ms;
+  }
+  function planMinDe(ficha, planOf) {
+    var n = Number(ficha && ficha.tiempoPlanMin);
+    if (n > 0) return n;
+    if (typeof planOf === 'function') {
+      var p = Number(planOf(ficha));
+      return p > 0 ? p : 0;
+    }
+    return 0;
+  }
+  function maquinasPorTerminar(fichas, shiftStart, windowMs) {
+    var win = windowMs == null ? WINDOW_MS : windowMs;
+    var best = Object.create(null);
+    var list = fichas || [];
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (!f || f.estado !== 'abierta' || f._lavado) continue;
+      var plan = Number(f.tiempoPlanMin);
+      if (!(plan > 0)) continue;
+      var ent = entradaMs(f);
+      if (ent == null || !isFinite(shiftStart)) continue;
+      var fin = ent + plan * 60000;
+      if (Math.abs(fin - shiftStart) > win) continue;
+      var machine = String(f.machine || '').trim();
+      if (!machine) continue;
+      if (best[machine] == null || fin < best[machine]) best[machine] = fin;
+    }
+    return Object.keys(best);
+  }
+  function ordenarMaquinas(ids, order) {
+    var rank = Object.create(null);
+    (order || []).forEach(function (id, i) { rank[id] = i; });
+    return (ids || []).slice().sort(function (a, b) {
+      var ia = Object.prototype.hasOwnProperty.call(rank, a) ? rank[a] : 1000;
+      var ib = Object.prototype.hasOwnProperty.call(rank, b) ? rank[b] : 1000;
+      if (ia !== ib) return ia - ib;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  }
+  function faltan(vacios, maquinas) {
+    var n = Number(vacios);
+    if (!isFinite(n)) return false;
+    var m = maquinas ? maquinas.length : 0;
+    return m > 0 && n < m;
+  }
+  function enArranque(nowMs, startMs, windowMs) {
+    var w = windowMs == null ? WINDOW_MS : windowMs;
+    if (!isFinite(nowMs) || !isFinite(startMs)) return false;
+    var d = nowMs - startMs;
+    return d >= 0 && d < w;
+  }
+  function buildDoc(o) {
+    o = o || {};
+    var vac = Number(o.carros_vacios);
+    if (!isFinite(vac) || vac < 0) vac = 0;
+    vac = Math.round(vac);
+    var maqs = Array.isArray(o.maquinas_por_terminar) ? o.maquinas_por_terminar.slice() : [];
+    return {
+      fecha: String(o.fecha || ''),
+      turno: String(o.turno || ''),
+      carros_vacios: vac,
+      maquinas_por_terminar: maqs,
+      operador: String(o.operador || ''),
+      ts_ms: Number(o.ts_ms) || 0
+    };
+  }
+  function mergeDocs(a, b) {
+    var map = Object.create(null);
+    function add(list) {
+      for (var i = 0; i < (list || []).length; i++) {
+        var r = list[i];
+        if (!r || r.id == null || r.id === '') continue;
+        var id = String(r.id);
+        var prev = map[id];
+        if (!prev || Number(r.ts_ms) >= Number(prev.ts_ms)) map[id] = r;
+      }
+    }
+    add(a);
+    add(b);
+    var out = [];
+    for (var k in map) if (Object.prototype.hasOwnProperty.call(map, k)) out.push(map[k]);
+    return out;
+  }
+  function latestPorTurno(docs, fecha) {
+    var latest = { '1°': null, '2°': null, '3°': null };
+    (docs || []).forEach(function (r) {
+      if (!r || r.fecha !== fecha || !Object.prototype.hasOwnProperty.call(latest, r.turno)) return;
+      if (!latest[r.turno] || Number(r.ts_ms) >= Number(latest[r.turno].ts_ms)) latest[r.turno] = r;
+    });
+    return latest;
+  }
+  function lineaReporte(docs, fecha) {
+    var latest = latestPorTurno(docs, fecha);
+    function n(t) {
+      return latest[t] ? String(latest[t].carros_vacios) : '—';
+    }
+    return 'Carros vacíos reportados: 1° ' + n('1°') + ' · 2° ' + n('2°') + ' · 3° ' + n('3°');
+  }
+  function debeMostrar(opts) {
+    opts = opts || {};
+    if (opts.skipped || opts.answered) return false;
+    return enArranque(opts.nowMs, opts.startMs, opts.windowMs);
+  }
+
+  function readLocal() {
+    try {
+      var a = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function writeLocal(list) {
+    var arr = (list || []).slice().sort(function (a, b) {
+      return (Number(b.ts_ms) || 0) - (Number(a.ts_ms) || 0);
+    });
+    if (arr.length > 400) arr = arr.slice(0, 400);
+    try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); } catch (e) {}
+  }
+  function answered(fecha, turno) {
+    var list = readLocal();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].fecha === fecha && list[i].turno === turno) return true;
+    }
+    return false;
+  }
+  function skipId(fecha, turno) { return String(fecha) + '|' + String(turno); }
+  function skipped(fecha, turno) {
+    try { return sessionStorage.getItem(SKIP_KEY) === skipId(fecha, turno); } catch (e) { return false; }
+  }
+  function markSkip(fecha, turno) {
+    try { sessionStorage.setItem(SKIP_KEY, skipId(fecha, turno)); } catch (e) {}
+  }
+  function cloudBody(local) {
+    return buildDoc(local);
+  }
+
+  async function writeCloud(id, body) {
+    if (typeof whenFbReady !== 'function') return false;
+    if (typeof FB_AUTH_TOKEN !== 'undefined' && window.TG_AUTH_TOKEN !== FB_AUTH_TOKEN) return false;
+    var FB = await whenFbReady();
+    if (!FB || !FB.db || typeof FB.setDoc !== 'function' || typeof FB.doc !== 'function') return false;
+    var payload = (typeof _withAuth === 'function') ? _withAuth(body) : body;
+    await FB.setDoc(FB.doc(FB.db, COL, String(id)), payload);
+    return true;
+  }
+
+  var flushing = false;
+  async function flushPending() {
+    if (flushing) return;
+    flushing = true;
+    try {
+      var list = readLocal();
+      var changed = false;
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (!r || !r._pendiente || !r.id) continue;
+        try {
+          var ok = await writeCloud(r.id, cloudBody(r));
+          if (ok) { r._pendiente = false; changed = true; }
+        } catch (e) {
+          try { console.warn('[carros_turno]', (e && e.code) || e); } catch (e2) {}
+        }
+      }
+      if (changed) writeLocal(list);
+    } finally {
+      flushing = false;
+    }
+  }
+
+  var cloudCache = Object.create(null);
+  var cloudWarned = false;
+  async function readCloud(fecha) {
+    var hit = cloudCache[fecha];
+    if (hit && (Date.now() - hit.at) < 60000) return hit.rows;
+    if (typeof whenFbReady !== 'function') return [];
+    if (typeof FB_AUTH_TOKEN !== 'undefined' && window.TG_AUTH_TOKEN !== FB_AUTH_TOKEN) return [];
+    try {
+      var FB = await whenFbReady();
+      if (!FB || !FB.db || typeof FB.getDocs !== 'function' || typeof FB.collection !== 'function') return [];
+      var ref = FB.collection(FB.db, COL);
+      var q = (typeof FB.query === 'function' && typeof FB.where === 'function')
+        ? FB.query(ref, FB.where('fecha', '==', fecha))
+        : ref;
+      var snap = await FB.getDocs(q);
+      var rows = [];
+      if (snap && typeof snap.forEach === 'function') {
+        snap.forEach(function (d) {
+          var row = (d && typeof d.data === 'function') ? d.data() : null;
+          if (!row) return;
+          row = Object.assign({}, row);
+          if (!row.id && d && d.id) row.id = d.id;
+          rows.push(row);
+        });
+      }
+      cloudCache[fecha] = { at: Date.now(), rows: rows };
+      return rows;
+    } catch (e) {
+      if (!cloudWarned) {
+        cloudWarned = true;
+        try { console.warn('[carros_turno] lectura', (e && e.code) || e); } catch (e2) {}
+      }
+      return [];
+    }
+  }
+
+  function turnoAhora(now) {
+    try {
+      if (typeof window.__CARROS_NOW === 'function') return shiftFromHour(now.getHours());
+    } catch (e) {}
+    if (typeof window.tgClockShift === 'function') {
+      try {
+        var s = window.tgClockShift();
+        if (s) return s;
+      } catch (e2) {}
+    }
+    return shiftFromHour(now.getHours());
+  }
+  function operadorAhora() {
+    try { return (window.tgShiftOperador && window.tgShiftOperador()) || ''; } catch (e) { return ''; }
+  }
+  function planOfLive(f) {
+    var n = Number(f && f.tiempoPlanMin);
+    if (n > 0) return n;
+    if (f && f.proceso && typeof minutosProceso === 'function') return minutosProceso(f.proceso);
+    return 0;
+  }
+  function fichasAhora() {
+    var raw = [];
+    try {
+      if (typeof getFichasAbiertas === 'function') raw = getFichasAbiertas() || [];
+      else if (typeof state !== 'undefined' && state && Array.isArray(state.prod)) {
+        raw = state.prod.filter(function (r) { return r && r.estado === 'abierta'; });
+      }
+    } catch (e) { raw = []; }
+    var out = [];
+    for (var i = 0; i < raw.length; i++) {
+      var f = raw[i];
+      if (!f) continue;
+      var lavado = false;
+      try { lavado = typeof fichaEsLavadoMaquina === 'function' && !!fichaEsLavadoMaquina(f); } catch (e2) {}
+      out.push({
+        estado: f.estado,
+        machine: f.machine,
+        fecha: f.fecha,
+        hEntrada: f.hEntrada,
+        tiempoPlanMin: planOfLive(f),
+        _lavado: lavado
+      });
+    }
+    return out;
+  }
+  function ordenMaquinasLive() {
+    try {
+      if (typeof MACHINES !== 'undefined' && MACHINES && MACHINES.length) {
+        return MACHINES.map(function (m) { return m.id; });
+      }
+    } catch (e) {}
+    return [];
+  }
+
+  var vacios = 0;
+  var snapshot = [];
+  var saving = false;
+  var abierto = false;
+  var paintGen = 0;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function paintMaquinas() {
+    var el = document.getElementById('carrosMaquinas');
+    if (!el) return;
+    if (!snapshot.length) {
+      el.innerHTML = '<span class="text-slate-400">Ninguna en estas 2 horas</span>';
+      return;
+    }
+    el.innerHTML = snapshot.map(function (id) {
+      return '<span class="chip chip-info" style="text-transform:none;letter-spacing:0">' + esc(id) + '</span>';
+    }).join(' ');
+  }
+  function paintCount() {
+    var el = document.getElementById('carrosCount');
+    if (el) el.textContent = String(vacios);
+    var warn = document.getElementById('carrosWarn');
+    if (warn) warn.classList.toggle('hidden', !faltan(vacios, snapshot));
+  }
+  function paintOperador() {
+    var el = document.getElementById('carrosOperador');
+    if (!el) return;
+    var op = operadorAhora();
+    el.textContent = op ? ('Colaborador: ' + op) : '';
+  }
+  function locked() {
+    var overlay = document.getElementById('lockOverlay');
+    return !!(overlay && !overlay.classList.contains('hidden'));
+  }
+  function hideCard() {
+    var card = document.getElementById('carrosTurnoCard');
+    if (card) card.classList.add('hidden');
+    abierto = false;
+  }
+  function showCard(now) {
+    var card = document.getElementById('carrosTurnoCard');
+    if (!card) return;
+    if (!abierto) {
+      vacios = 0;
+      var start = shiftStartMs(fechaProduccion(now), turnoAhora(now));
+      snapshot = ordenarMaquinas(maquinasPorTerminar(fichasAhora(), start, WINDOW_MS), ordenMaquinasLive());
+      abierto = true;
+    }
+    paintOperador();
+    paintMaquinas();
+    paintCount();
+    card.classList.remove('hidden');
+  }
+  function maybeShow() {
+    var card = document.getElementById('carrosTurnoCard');
+    if (!card) return;
+    if (locked()) return;
+    var now = ahora();
+    var turno = turnoAhora(now);
+    var fecha = fechaProduccion(now);
+    var show = debeMostrar({
+      nowMs: now.getTime(),
+      startMs: shiftStartMs(fecha, turno),
+      skipped: skipped(fecha, turno),
+      answered: answered(fecha, turno)
+    });
+    if (show) showCard(now);
+    else if (!abierto) hideCard();
+  }
+  function onSkip() {
+    var now = ahora();
+    markSkip(fechaProduccion(now), turnoAhora(now));
+    snapshot = [];
+    hideCard();
+  }
+  async function onSave() {
+    if (saving) return;
+    saving = true;
+    var btn = document.getElementById('carrosSave');
+    if (btn) btn.disabled = true;
+    try {
+      var now = ahora();
+      var turno = turnoAhora(now);
+      var fecha = fechaProduccion(now);
+      var ts = now.getTime();
+      var id = 'carros_' + fecha + '_' + String(turno).replace('°', '') + '_' + ts + '_' + Math.random().toString(36).slice(2, 6);
+      var body = buildDoc({
+        fecha: fecha,
+        turno: turno,
+        carros_vacios: vacios,
+        maquinas_por_terminar: snapshot.slice(),
+        operador: operadorAhora(),
+        ts_ms: ts
+      });
+      var list = readLocal().filter(function (r) { return r && r.id !== id; });
+      list.push(Object.assign({ id: id, _pendiente: true }, body));
+      writeLocal(list);
+      snapshot = [];
+      hideCard();
+      try { await flushPending(); } catch (e) {}
+      try { paintReport(); } catch (e2) {}
+    } finally {
+      saving = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function paintReport() {
+    var el = document.getElementById('reportCarrosLine');
+    if (!el) return;
+    var day = true;
+    try { if (typeof reportMode !== 'undefined' && reportMode !== 'day') day = false; } catch (e) { day = true; }
+    if (!day) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    var dateEl = document.getElementById('reportDate');
+    var fecha = dateEl && dateEl.value ? dateEl.value : '';
+    if (!fecha) {
+      el.textContent = '';
+      el.classList.add('hidden');
+      return;
+    }
+    var gen = ++paintGen;
+    var local = readLocal().filter(function (r) { return r && r.fecha === fecha; });
+    el.textContent = lineaReporte(local, fecha);
+    el.classList.remove('hidden');
+    var cloud = [];
+    try { cloud = await readCloud(fecha); } catch (e) { cloud = []; }
+    if (gen !== paintGen) return;
+    el.textContent = lineaReporte(mergeDocs(local, cloud), fecha);
+  }
+
+  function bind() {
+    if (bind.done) return;
+    bind.done = true;
+    var minus = document.getElementById('carrosMinus');
+    var plus = document.getElementById('carrosPlus');
+    var skip = document.getElementById('carrosSkip');
+    var save = document.getElementById('carrosSave');
+    if (minus) minus.addEventListener('click', function () {
+      vacios = Math.max(0, vacios - 1);
+      paintCount();
+    });
+    if (plus) plus.addEventListener('click', function () {
+      vacios = Math.min(99, vacios + 1);
+      paintCount();
+    });
+    if (skip) skip.addEventListener('click', onSkip);
+    if (save) save.addEventListener('click', function () { onSave(); });
+    window.addEventListener('tg-auth-ready', function () {
+      maybeShow();
+      flushPending();
+    });
+    window.addEventListener('firebase-ready', function () { flushPending(); });
+    if (typeof window.__CARROS_NOW !== 'function') {
+      setInterval(maybeShow, 60 * 1000);
+      setInterval(function () { flushPending(); }, 2 * 60 * 1000);
+    }
+    if (typeof renderReport === 'function' && !renderReport._carrosTurno) {
+      var orig = renderReport;
+      var wrapped = function () {
+        var r = orig.apply(this, arguments);
+        try { paintReport(); } catch (e) {}
+        return r;
+      };
+      wrapped._carrosTurno = true;
+      renderReport = wrapped;
+    }
+    maybeShow();
+    try { paintReport(); } catch (e) {}
+  }
+
+  window.TG_CARROS = {
+    COL: COL,
+    shiftFromHour: shiftFromHour,
+    fechaProduccion: fechaProduccion,
+    shiftStartMs: shiftStartMs,
+    entradaMs: entradaMs,
+    planMinDe: planMinDe,
+    maquinasPorTerminar: maquinasPorTerminar,
+    ordenarMaquinas: ordenarMaquinas,
+    faltan: faltan,
+    enArranque: enArranque,
+    buildDoc: buildDoc,
+    mergeDocs: mergeDocs,
+    latestPorTurno: latestPorTurno,
+    lineaReporte: lineaReporte,
+    debeMostrar: debeMostrar,
+    cloudBody: cloudBody,
+    writeCloud: writeCloud,
+    refresh: maybeShow,
+    WINDOW_MS: WINDOW_MS
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind);
+  else bind();
 })();
 </script>
 </body>
